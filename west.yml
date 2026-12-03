@@ -1,0 +1,18 @@
+# The west manifest file for the Porcupine demo application.
+
+manifest:
+  defaults:
+    remote: embeint
+
+  remotes:
+    - name: embeint
+      url-base: https://github.com/embeint
+
+  projects:
+    - name: infuse-sdk
+      path: infuse-sdk
+      revision: feature/wifi_halow
+      import: true
+
+  self:
+    path: porcupine-demo

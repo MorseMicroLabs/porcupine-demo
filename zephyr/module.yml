@@ -1,0 +1,3 @@
+name: porcupine-demo
+build:
+  kconfig: Kconfig.porcupine-demo
