@@ -1,0 +1,21 @@
+/*
+ * Copyright (c) 2026 Embeint Holdings Pty Ltd
+ * SPDX-License-Identifier: FSL-1.1-ALv2
+ */
+
+#include <zephyr/dt-bindings/led/led.h>
+
+/ {
+	aliases {
+		rgb-led = &rgb_led;
+		die-temp0 = &die_temp;
+	};
+
+	/* Individual status LEDs combined into a single RGB LED */
+	rgb_led: rgb-led {
+		compatible = "leds-group-multicolor";
+		leds = <&status_led_red>, <&status_led_green>, <&status_led_blue>;
+		color-mapping = <LED_COLOR_ID_RED>, <LED_COLOR_ID_GREEN>,
+				<LED_COLOR_ID_BLUE>;
+	};
+};

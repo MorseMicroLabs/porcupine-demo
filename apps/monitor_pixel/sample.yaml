@@ -1,0 +1,20 @@
+sample:
+  description: Local Infuse-IoT demo device that reports its server connection on an RGB LED
+  name: Monitor pixel
+common:
+  tags: app
+  build_only: true
+  required_snippets:
+    - infuse
+tests:
+  app.monitor_pixel:
+    platform_allow:
+      - native_sim
+    integration_platforms:
+      - native_sim
+  app.monitor_pixel.halow:
+    sysbuild: true
+    platform_allow:
+      - mmecs03/stm32u585xx
+    integration_platforms:
+      - mmecs03/stm32u585xx

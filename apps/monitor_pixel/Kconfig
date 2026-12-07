@@ -1,0 +1,62 @@
+# Monitor Pixel application
+
+if WIFI
+
+config MONITOR_PIXEL_WIFI_SSID
+	string "WiFi network SSID"
+	help
+	  WiFi network to connect to, written to the KV store on boot.
+	  Leave empty to use the network already stored in the KV store.
+
+config MONITOR_PIXEL_WIFI_PSK
+	string "WiFi network pre-shared-key"
+	help
+	  Pre-shared-key of MONITOR_PIXEL_WIFI_SSID, written to the KV store on boot.
+	  Leave empty for an open network.
+
+endif # WIFI
+
+config MONITOR_PIXEL_BEACON_VENDOR_IE
+	bool "Alert on Vendor Specific IEs in AP beacons"
+	default y
+	depends on WIFI_MORSEMICRO
+	help
+	  Log the payload of Vendor Specific IEs with OUI MONITOR_PIXEL_BEACON_VENDOR_OUI
+	  in the AP beacons and hold the LED red for 1 second whenever it changes.
+
+config MONITOR_PIXEL_BEACON_VENDOR_OUI
+	hex "Beacon Vendor Specific IE OUI"
+	default 0x4D4D42
+	range 0x0 0xFFFFFF
+	depends on MONITOR_PIXEL_BEACON_VENDOR_IE
+	help
+	  24-bit Organizationally Unique Identifier of the Vendor Specific IE to report.
+
+config MONITOR_PIXEL_LED_BLUE_ACK
+	bool "Blink Blue LED on successful ACK reception instead of green"
+
+config MONITOR_PIXEL_SPOOF_WIFI_MAC
+	bool "Store a spoofed WiFi MAC address"
+	default y
+	depends on !WIFI
+	depends on KV_STORE_KEY_WIFI_MAC
+	help
+	  Write a WiFi MAC address derived from the device ID to the KV store on
+	  boot, for boards without WiFi (native_sim). The address is the locally
+	  administered prefix 02 followed by the lower 40 bits of the device ID,
+	  so the demo tools can label and place emulated devices by MAC address
+	  in the same way as physical boards.
+
+config MONITOR_PIXEL_DIE_TEMP_SIM
+	bool "Emulated die temperature sensor"
+	default y
+	depends on DT_HAS_EMBEINT_DIE_TEMP_SIM_ENABLED
+	depends on SENSOR
+	help
+	  Emulated SoC die temperature sensor for boards without one (native_sim).
+
+# WiFi HaLow regulatory domain
+configdefault WIFI_MORSEMICRO_REGION
+	default "AU"
+
+source "Kconfig.zephyr"

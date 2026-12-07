@@ -1,0 +1,18 @@
+# Monitor Pixel demo application for the Morse Micro MMECS03 (Porcupine)
+#
+#   west release-build --release porcupine-demo/releases/monitor_pixel.yaml
+#
+# The default cloud configuration (apps/monitor_pixel/cloud_config.yaml) points at
+# 127.0.0.1, which is only reachable from native_sim. Set `cloud_public_key` to a copy
+# with `url` set to the address of the demo server on the HaLow network.
+#
+# The HaLow network is not part of the release, it is read from the KV store
+# (written with `kv_write` or by a build with CONFIG_MONITOR_PIXEL_WIFI_SSID set).
+application_folder: ../apps/monitor_pixel
+output_prefix: release-mmecs03-monitor-pixel
+board: mmecs03/stm32u585xx
+# MCUboot development key (default for sysbuild RSA signatures), not secure
+signing_key: ../../bootloader/mcuboot/root-rsa-2048.pem
+# Default Infuse-IoT network key, not secure
+network_key: ../../infuse-sdk/lib/security/default_network.yaml
+# cloud_public_key: ../../credentials/cloud_config_lan.yaml
