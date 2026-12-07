@@ -1,0 +1,1332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<style>
+  :root {
+    --bg: #0f1216;
+    --panel: #181c22;
+    --border: #2a3039;
+    --text: #e6e9ee;
+    --muted: #8b94a3;
+    --ok: #3fb950;
+    --warn: #d29922;
+    --bad: #f85149;
+    --idle: #6e7681;
+    --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+    /* Firmware build colours, assigned by the controller. Only three hues stay
+       distinguishable when any pair can be adjacent, further builds are neutral. */
+    --build-0: #338ced;
+    --build-1: #e76624;
+    --build-2: #00a888;
+    --build-other: #8b949e;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  header {
+    display: flex;
+    align-items: stretch;
+    gap: 24px;
+    padding: 0 20px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .brand { display: flex; align-items: center; gap: 20px; padding: 10px 0; }
+  .brand img { display: block; height: 44px; width: auto; }
+  .brand img[hidden] { display: none; }
+  .brand .divider { width: 1px; height: 44px; background: var(--border); }
+  /* Centred like the tab buttons, including their (transparent) underline */
+  .title {
+    display: flex;
+    align-items: center;
+    border-bottom: 2px solid transparent;
+    font-size: 18px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  nav { display: flex; gap: 4px; }
+  nav button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 14px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    cursor: pointer;
+  }
+  nav button:hover { color: var(--text); }
+  nav button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--idle); }
+  .dot[data-level="ok"] { background: var(--ok); }
+  .dot[data-level="warn"] { background: var(--warn); }
+  .dot[data-level="bad"] { background: var(--bad); }
+  .header-end { display: flex; align-items: center; gap: 20px; margin-left: auto; }
+  .alert-control { display: flex; align-items: center; gap: 10px; }
+  .alert-control[hidden] { display: none; }
+  #alert-detail { color: var(--muted); font-size: 12px; }
+  #alert-button { border-color: var(--bad); color: var(--bad); font-weight: 600; }
+  #alert-button:hover:not(:disabled) { background: var(--bad); color: var(--bg); }
+  #banner {
+    display: none;
+    padding: 8px 20px;
+    background: #3d1d1d;
+    color: #ffb4ae;
+  }
+  #banner.visible { display: block; }
+  main { flex: 1; overflow: auto; padding: 20px; }
+  .tab[hidden] { display: none; }
+
+  /* Devices */
+  .summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    margin-bottom: 16px;
+    color: var(--muted);
+  }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 8px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .swatch { width: 10px; height: 10px; border-radius: 2px; }
+  .led-modes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
+  .led-modes[hidden] { display: none; }
+  /* Same width for each row label, so that the rows of controls line up */
+  .led-modes .label { min-width: 5.5em; color: var(--muted); }
+  .segmented { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .segmented button {
+    padding: 5px 12px;
+    border: none;
+    border-right: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--muted);
+    font: inherit;
+    cursor: pointer;
+  }
+  .segmented button:last-child { border-right: none; }
+  .segmented button:hover { color: var(--text); }
+  .segmented button[aria-pressed="true"] { background: var(--text); color: var(--bg); font-weight: 600; }
+  .segmented button:disabled { cursor: progress; }
+  #led-detail, #ack-detail, #firmware-detail { color: var(--muted); font-size: 12px; }
+  #firmware-detail.error { color: var(--bad); }
+  #firmware-buttons button:disabled:not([aria-pressed="true"]) { opacity: 0.4; }
+  /* Firmware update in progress, or failed */
+  .cell[data-update="busy"] { outline: 2px dashed var(--warn); outline-offset: -2px; }
+  .cell[data-update="failed"] { outline: 2px solid var(--bad); outline-offset: -2px; }
+  .grid { display: grid; gap: 6px; }
+  .cell {
+    container-type: inline-size;
+    aspect-ratio: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    padding: 4px;
+    border-radius: 6px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-family: var(--mono);
+    text-align: center;
+    overflow: hidden;
+  }
+  .cell > div { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cell .id { font-size: clamp(8px, 12cqi, 13px); }
+  /* MAC addresses are longer than device IDs, sized so all 17 characters fit */
+  .cell .id.mac { font-size: clamp(7px, 9cqi, 12px); }
+  .cell .version { font-size: clamp(9px, 15cqi, 18px); font-weight: 600; }
+  .cell .note { font-size: clamp(8px, 11cqi, 12px); }
+  .cell[data-state="nodata"] { border-style: dashed; background: none; }
+  .cell[data-state="active"], .cell[data-state="offline"] { border-color: transparent; color: #0f1216; }
+  .cell[data-state="offline"] { opacity: 0.35; }
+  .cell .reading { font-size: clamp(10px, 19cqi, 22px); font-weight: 600; }
+  .cell .bssid { font-size: clamp(7px, 9cqi, 12px); }
+  .cell[data-state="reading"] { border-color: transparent; }
+  .scale { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 12px; color: var(--text); }
+  .scale-bar { width: 160px; height: 10px; border-radius: 2px; }
+  .unknown { margin-top: 24px; }
+  .unknown h2 { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--muted); }
+  .unknown .grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); max-width: 960px; }
+
+  /* Throughput */
+  .options { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; margin-bottom: 12px; }
+  .options label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; }
+  .options input {
+    width: 90px;
+    padding: 5px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--text);
+    font: inherit;
+    font-family: var(--mono);
+  }
+  .options input:disabled { opacity: 0.4; }
+  .cell.clickable { cursor: pointer; }
+  .cell.clickable:hover { outline: 2px solid var(--text); outline-offset: -2px; }
+  .cell[data-state="testing"] { border: 2px solid var(--warn); color: var(--text); }
+  .cell[data-state="failed"] { border-color: var(--bad); }
+  #zperf-error { color: var(--bad); }
+
+  /* Paddle Ball */
+  .court { display: flex; align-items: center; gap: 24px; }
+  .court .grid { flex: 1; }
+  .paddle-controls { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  /* Snake: direction pad, with the buttons in a cross */
+  .snake-pad {
+    display: grid;
+    grid-template-columns: repeat(3, 72px);
+    grid-template-areas: ". up ." "left . right" ". down ." ". keys .";
+    gap: 8px;
+    justify-items: center;
+  }
+  .snake-pad .keys { grid-column: 1 / -1; }
+  .paddle-controls button, .snake-pad button {
+    width: 72px;
+    height: 72px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--text);
+    font-size: 28px;
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+  }
+  .paddle-controls button:active, .paddle-controls button.pressed,
+  .snake-pad button:active { background: var(--border); }
+  .paddle-controls button:disabled, .snake-pad button:disabled { opacity: 0.35; cursor: default; }
+  .paddle-controls .keys, .snake-pad .keys {
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .pcell { aspect-ratio: 1; border-radius: 6px; background: var(--panel); border: 1px solid var(--border); }
+  .pcell.empty { visibility: hidden; }
+  .action {
+    padding: 5px 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+  }
+  .action[hidden] { display: none; }
+  .action:disabled { opacity: 0.4; cursor: default; }
+
+  /* Services */
+  .services { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+  .service {
+    min-width: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--idle);
+    border-radius: 6px;
+    background: var(--panel);
+  }
+  .service[data-level="ok"] { border-left-color: var(--ok); }
+  .service[data-level="warn"] { border-left-color: var(--warn); }
+  .service[data-level="bad"] { border-left-color: var(--bad); }
+  .service .head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .service .name { font-weight: 600; font-family: var(--mono); }
+  .service .state { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--idle); }
+  .service[data-level="ok"] .state { color: var(--ok); }
+  .service[data-level="warn"] .state { color: var(--warn); }
+  .service[data-level="bad"] .state { color: var(--bad); }
+  .service .detail, .service .output {
+    margin-top: 4px;
+    color: var(--muted);
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .service .output { font-family: var(--mono); }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <img src="/branding/morse-micro.png" alt="Morse Micro">
+    <span class="divider"></span>
+    <img src="/branding/embeint.svg" alt="Embeint">
+  </div>
+  <div class="title">{{title}}</div>
+  <nav role="tablist">
+    <button role="tab" data-tab="devices">Devices</button>
+    <button role="tab" data-tab="temperature">Temperature</button>
+    <button role="tab" data-tab="wifi">WiFi</button>
+    <button role="tab" data-tab="zperf" hidden>Throughput</button>
+    <button role="tab" data-tab="paddle" hidden>Paddle Ball</button>
+    <button role="tab" data-tab="snake" hidden>Snake</button>
+    <button role="tab" data-tab="services"><span class="dot" id="services-dot"></span>Service Status</button>
+  </nav>
+  <div class="header-end">
+    <div class="alert-control" id="alert-control" hidden>
+      <span id="alert-detail"></span>
+      <button class="action" id="alert-button" title="Hold the LED of every device red for 1 second, through the HaLow router beacons">Alert</button>
+    </div>
+    <!-- Event logo, from `web.event_logo` in the configuration -->
+    <div class="brand"><img id="event-logo" src="/event-logo" alt="Event logo" hidden></div>
+  </div>
+</header>
+<div id="banner">Controller unreachable, data may be out of date</div>
+<main>
+  <section class="tab" id="tab-devices">
+    <div class="led-modes" id="led-modes" hidden>
+      <span class="label">LED mode</span>
+      <div class="segmented" id="led-mode-buttons"></div>
+      <span id="led-detail"></span>
+    </div>
+    <div class="led-modes" id="ack-request" hidden>
+      <span class="label">TDF ACKs</span>
+      <div class="segmented" id="ack-buttons">
+        <button type="button" data-enabled="true" title="Request an acknowledgment from the server for each TDF packet">On</button>
+        <button type="button" data-enabled="false" title="Send TDF packets without acknowledgments, the ACK LED mode blinks on send">Off</button>
+      </div>
+      <span id="ack-detail"></span>
+    </div>
+    <div class="led-modes" id="firmware" hidden>
+      <span class="label">Firmware</span>
+      <div class="segmented" id="firmware-buttons"></div>
+      <span id="firmware-detail"></span>
+    </div>
+    <div class="summary"><span id="devices-summary"></span><div class="legend" id="devices-legend"></div></div>
+    <div class="grid" id="devices-grid"></div>
+    <div class="unknown" id="devices-unknown" hidden>
+      <h2>Devices not in the layout</h2>
+      <div class="grid" id="devices-unknown-grid"></div>
+    </div>
+  </section>
+  <section class="tab" id="tab-temperature">
+    <div class="summary"><span id="temperature-summary"></span><div class="scale" id="temperature-legend"></div></div>
+    <div class="grid" id="temperature-grid"></div>
+    <div class="unknown" id="temperature-unknown" hidden>
+      <h2>Devices not in the layout</h2>
+      <div class="grid" id="temperature-unknown-grid"></div>
+    </div>
+  </section>
+  <section class="tab" id="tab-wifi">
+    <div class="summary">
+      <span id="wifi-summary"></span><div class="scale" id="wifi-scale"></div><div class="legend" id="wifi-legend"></div>
+    </div>
+    <div class="grid" id="wifi-grid"></div>
+    <div class="unknown" id="wifi-unknown" hidden>
+      <h2>Devices not in the layout</h2>
+      <div class="grid" id="wifi-unknown-grid"></div>
+    </div>
+  </section>
+  <section class="tab" id="tab-zperf">
+    <div class="options" id="zperf-options">
+      <label>Protocol<div class="segmented" id="zperf-protocol">
+        <button type="button" data-value="udp">UDP</button><button type="button" data-value="tcp">TCP</button>
+      </div></label>
+      <label>Duration (s)<input type="number" id="zperf-duration_s" min="1" max="60" step="1"></label>
+      <label>Rate (kbps)<input type="number" id="zperf-rate_kbps" min="1" step="100"></label>
+      <label>Payload (bytes)<input type="number" id="zperf-payload_size" min="16" max="1400" step="1"></label>
+      <button type="button" class="action" id="zperf-reset">Reset results</button>
+    </div>
+    <div class="summary">
+      <span id="zperf-summary"></span><span id="zperf-error"></span><div class="scale" id="zperf-scale"></div>
+    </div>
+    <div class="grid" id="zperf-grid"></div>
+    <div class="unknown" id="zperf-unknown" hidden>
+      <h2>Devices not in the layout</h2>
+      <div class="grid" id="zperf-unknown-grid"></div>
+    </div>
+  </section>
+  <section class="tab" id="tab-paddle">
+    <div class="summary">
+      <span id="paddle-summary"></span>
+      <button type="button" class="action" id="paddle-start" hidden>Start Paddle Ball</button>
+    </div>
+    <div class="court">
+      <div class="paddle-controls" data-player="left">
+        <button type="button" data-move="-1" aria-label="Left paddle up">▲</button>
+        <button type="button" data-move="1" aria-label="Left paddle down">▼</button>
+        <span class="keys">W / S</span>
+      </div>
+      <div class="grid" id="paddle-grid"></div>
+      <div class="paddle-controls" data-player="right">
+        <button type="button" data-move="-1" aria-label="Right paddle up">▲</button>
+        <button type="button" data-move="1" aria-label="Right paddle down">▼</button>
+        <span class="keys">↑ / ↓</span>
+      </div>
+    </div>
+  </section>
+  <section class="tab" id="tab-snake">
+    <div class="summary">
+      <span id="snake-summary"></span>
+      <button type="button" class="action" id="snake-start" hidden>Start Snake</button>
+    </div>
+    <div class="court">
+      <div class="grid" id="snake-grid"></div>
+      <div class="snake-pad">
+        <button type="button" data-direction="up" style="grid-area: up" aria-label="Up">▲</button>
+        <button type="button" data-direction="left" style="grid-area: left" aria-label="Left">◀</button>
+        <button type="button" data-direction="right" style="grid-area: right" aria-label="Right">▶</button>
+        <button type="button" data-direction="down" style="grid-area: down" aria-label="Down">▼</button>
+        <span class="keys">Arrows or W / A / S / D</span>
+      </div>
+    </div>
+  </section>
+  <section class="tab" id="tab-services">
+    <div class="services" id="services"></div>
+  </section>
+</main>
+<script>
+  const LEVELS = { running: "ok", starting: "warn", unresponsive: "bad", restarting: "bad", exited: "bad" };
+  const SEVERITY = { ok: 0, warn: 1, bad: 2 };
+
+  /* Tabs, with the selection kept in the URL so it survives a reload */
+  const tabs = [...document.querySelectorAll("nav button")];
+  function selectTab(name) {
+    if (!tabs.some((t) => t.dataset.tab === name)) name = tabs[0].dataset.tab;
+    for (const t of tabs) {
+      const selected = t.dataset.tab === name;
+      t.setAttribute("aria-selected", selected);
+      document.getElementById(`tab-${t.dataset.tab}`).hidden = !selected;
+    }
+  }
+  for (const t of tabs) t.addEventListener("click", () => { location.hash = t.dataset.tab; });
+  window.addEventListener("hashchange", () => selectTab(location.hash.slice(1)));
+  selectTab(location.hash.slice(1));
+
+  function duration(s) {
+    if (s === null || s === undefined) return "-";
+    if (s < 60) return `${Math.round(s)}s`;
+    if (s < 3600) return `${Math.floor(s / 60)}m ${Math.round(s % 60)}s`;
+    if (s < 86400) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+    return `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h`;
+  }
+
+  /* Colour slots are assigned by the controller, stable while a build is present */
+  let buildColours = {};
+  function buildColour(hash) {
+    const slot = buildColours[hash];
+    return slot === null || slot === undefined ? "var(--build-other)" : `var(--build-${slot})`;
+  }
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  /* Grid cell for a device, null when there is no data to show yet */
+  function baseCell(d, tip) {
+    const cell = el("div", "cell");
+    /* Physical devices are labelled by MAC address, the Infuse ID is the fallback */
+    cell.appendChild(el("div", d.mac ? "id mac" : "id", d.mac || d.id));
+    /* Layout entries given by MAC address have no device ID until the device is seen */
+    tip.push(d.mac ? `MAC ${d.mac}` : "MAC address unknown", d.id ? `Device ${d.id}` : "Device not seen yet");
+    if (d.last_rx_age_s === undefined) {
+      cell.dataset.state = "nodata";
+      cell.appendChild(el("div", "note", "no data"));
+      tip.push("No packets received");
+    }
+    return cell;
+  }
+
+  /* Place cells at their layout positions, devices outside the layout below */
+  function renderGrid(name, layout, cellFn) {
+    const grid = document.getElementById(`${name}-grid`);
+    grid.style.gridTemplateColumns = `repeat(${layout.cols}, minmax(0, 1fr))`;
+    grid.style.gridTemplateRows = `repeat(${layout.rows}, auto)`;
+    grid.style.maxWidth = `${layout.cols * 140}px`;
+    grid.replaceChildren(
+      ...layout.devices.map((d) => {
+        const cell = cellFn(d);
+        cell.style.gridColumn = d.x + 1;
+        cell.style.gridRow = d.y + 1;
+        return cell;
+      }),
+    );
+    document.getElementById(`${name}-unknown`).hidden = layout.unknown_devices.length === 0;
+    document.getElementById(`${name}-unknown-grid`).replaceChildren(...layout.unknown_devices.map(cellFn));
+  }
+
+  /* Devices */
+  function deviceCell(d, timeout) {
+    const tip = [];
+    const cell = baseCell(d, tip);
+    if (d.last_rx_age_s === undefined) {
+      /* No data */
+    } else if (!d.git_hash) {
+      cell.dataset.state = "waiting";
+      cell.appendChild(el("div", "note", "waiting for announce"));
+      tip.push(`Last packet ${duration(d.last_rx_age_s)} ago`);
+    } else {
+      const offline = d.last_rx_age_s >= timeout;
+      cell.dataset.state = offline ? "offline" : "active";
+      cell.style.background = buildColour(d.git_hash);
+      cell.appendChild(el("div", "version", d.version));
+      const u = d.update;
+      const note = offline ? `offline ${duration(d.last_rx_age_s)}` : u ? UPDATE_NOTES[u.state](u) : d.git_hash;
+      cell.appendChild(el("div", "note", note));
+      tip.push(
+        `Application ${d.application}`,
+        `Firmware ${d.version}+${d.git_hash}`,
+        `Uptime ${duration(d.uptime_s)}, ${d.reboots} reboots`,
+        `Last packet ${duration(d.last_rx_age_s)} ago`,
+      );
+      if (u) {
+        tip.push(`Update to ${u.version}: ${u.detail}`);
+        if (u.state === "failed") cell.dataset.update = "failed";
+        else if (u.state !== "unavailable") cell.dataset.update = "busy";
+      }
+    }
+    cell.title = tip.join("\n");
+    return cell;
+  }
+
+  /* Device note while it is not on the selected release */
+  const UPDATE_NOTES = {
+    queued: (u) => `queued → ${u.version}`,
+    downloading: (u) => `updating → ${u.version}`,
+    rebooting: (u) => `rebooting → ${u.version}`,
+    failed: () => "update failed",
+    unavailable: () => "no update path",
+  };
+
+  function renderDevices(layout) {
+    const timeout = layout.active_timeout_s;
+    buildColours = layout.build_colours;
+    renderGrid("devices", layout, (d) => deviceCell(d, timeout));
+
+    /* Summary, and legend of the firmware builds of all devices */
+    const active = layout.devices.filter((d) => d.last_rx_age_s !== undefined && d.last_rx_age_s < timeout);
+    const builds = new Map();
+    for (const d of [...layout.devices, ...layout.unknown_devices]) {
+      if (!d.git_hash) continue;
+      const key = `${d.version}+${d.git_hash}`;
+      const build = builds.get(key) || { hash: d.git_hash, count: 0 };
+      build.count += 1;
+      builds.set(key, build);
+    }
+    document.getElementById("devices-summary").textContent =
+      `${active.length}/${layout.devices.length} devices active · ` +
+      `${builds.size} firmware build${builds.size === 1 ? "" : "s"}`;
+    document.getElementById("devices-legend").replaceChildren(
+      ...[...builds.entries()]
+        /* Stable order: by colour slot, neutral builds last */
+        .sort((a, b) => (buildColours[a[1].hash] ?? 99) - (buildColours[b[1].hash] ?? 99) || a[0].localeCompare(b[0]))
+        .map(([key, build]) => {
+          const chip = el("span", "chip");
+          const swatch = el("span", "swatch");
+          swatch.style.background = buildColour(build.hash);
+          chip.append(swatch, `${key} (${build.count})`);
+          return chip;
+        }),
+    );
+  }
+
+  /* Temperature: one-hue sequential ramp. On the dark surface the anchor flips, so the coolest
+     readings are darkest (closest to the surface) and the hottest are lightest. Step 600 is the
+     darkest that stays distinguishable from the surface. */
+  const RAMP = ["#1757ac", "#1b64be", "#2370cd", "#257de0", "#338ced", "#519ced", "#6aabf1",
+                "#84b9f3", "#9dc8f7", "#b6d5f8", "#cce3fd"];
+  /* Readings that differ by less than this are not spread over the full ramp */
+  const MIN_SCALE_SPAN_C = 10;
+
+  function rgb(hex) {
+    return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  }
+  function rampColour(t) {
+    const pos = Math.min(Math.max(t, 0), 1) * (RAMP.length - 1);
+    const i = Math.min(Math.floor(pos), RAMP.length - 2);
+    const [a, b] = [rgb(RAMP[i]), rgb(RAMP[i + 1])];
+    return a.map((v, k) => Math.round(v + (b[k] - v) * (pos - i)));
+  }
+  function luminance([r, g, b]) {
+    const lin = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  }
+
+  function temperatureScale(layout) {
+    const temps = [...layout.devices, ...layout.unknown_devices]
+      .filter((d) => d.soc_temperature_c !== undefined && d.soc_temperature_c !== null)
+      .filter((d) => d.last_rx_age_s < layout.active_timeout_s)
+      .map((d) => d.soc_temperature_c);
+    if (temps.length === 0) return null;
+    let lo = Math.min(...temps);
+    let hi = Math.max(...temps);
+    if (hi - lo < MIN_SCALE_SPAN_C) {
+      const mid = (lo + hi) / 2;
+      [lo, hi] = [mid - MIN_SCALE_SPAN_C / 2, mid + MIN_SCALE_SPAN_C / 2];
+    }
+    return { lo: Math.floor(lo), hi: Math.ceil(hi), temps };
+  }
+
+  function temperatureCell(d, timeout, scale) {
+    const tip = [];
+    const cell = baseCell(d, tip);
+    if (d.last_rx_age_s === undefined) return withTip(cell, tip);
+    if (d.soc_temperature_c === undefined || d.soc_temperature_c === null) {
+      cell.dataset.state = "waiting";
+      cell.appendChild(el("div", "note", "no reading"));
+      tip.push(`Last packet ${duration(d.last_rx_age_s)} ago`);
+      return withTip(cell, tip);
+    }
+    const offline = d.last_rx_age_s >= timeout;
+    const fill = rampColour((d.soc_temperature_c - scale.lo) / (scale.hi - scale.lo));
+    cell.dataset.state = offline ? "offline" : "reading";
+    cell.style.background = `rgb(${fill.join(",")})`;
+    cell.style.color = luminance(fill) < 0.185 ? "#e6e9ee" : "#0f1216";
+    cell.appendChild(el("div", "reading", `${d.soc_temperature_c.toFixed(1)}°C`));
+    if (offline) cell.appendChild(el("div", "note", `offline ${duration(d.last_rx_age_s)}`));
+    tip.push(
+      `SoC temperature ${d.soc_temperature_c.toFixed(2)}°C`,
+      `Reading ${duration(d.soc_temperature_age_s)} ago`,
+      `Last packet ${duration(d.last_rx_age_s)} ago`,
+    );
+    return withTip(cell, tip);
+  }
+
+  function withTip(cell, tip) {
+    cell.title = tip.join("\n");
+    return cell;
+  }
+
+  function renderTemperature(layout) {
+    const timeout = layout.active_timeout_s;
+    /* Offline devices keep their last reading, coloured on the scale of the active devices */
+    const scale = temperatureScale(layout) || { lo: 0, hi: 1, temps: [] };
+    renderGrid("temperature", layout, (d) => temperatureCell(d, timeout, scale));
+
+    const temps = scale.temps;
+    const summary = document.getElementById("temperature-summary");
+    const legend = document.getElementById("temperature-legend");
+    if (temps.length === 0) {
+      summary.textContent = "No active devices reporting SoC temperature";
+      legend.replaceChildren();
+      return;
+    }
+    const mean = temps.reduce((a, b) => a + b, 0) / temps.length;
+    summary.textContent =
+      `${temps.length} active device${temps.length === 1 ? "" : "s"} reporting · ` +
+      `min ${Math.min(...temps).toFixed(1)}°C · mean ${mean.toFixed(1)}°C · max ${Math.max(...temps).toFixed(1)}°C`;
+    const bar = el("span", "scale-bar");
+    bar.style.background = `linear-gradient(to right, ${RAMP.join(", ")})`;
+    legend.replaceChildren(`${scale.lo}°C`, bar, `${scale.hi}°C`);
+  }
+
+  /* WiFi: RSSI on a fixed scale, so that colours are comparable over time and between devices */
+  const RSSI_MIN_DBM = -90;
+  const RSSI_MAX_DBM = -30;
+  const BANDS = ["2.4 GHz", "5 GHz", "6 GHz", "Sub-GHz"];
+
+  function bandName(band) {
+    return BANDS[band] ?? `band ${band}`;
+  }
+
+  function wifiCell(d, timeout) {
+    const tip = [];
+    const cell = baseCell(d, tip);
+    if (d.last_rx_age_s === undefined) return withTip(cell, tip);
+    const w = d.wifi;
+    if (!w) {
+      cell.dataset.state = "waiting";
+      cell.appendChild(el("div", "note", "no WiFi status"));
+      tip.push(`Last packet ${duration(d.last_rx_age_s)} ago`);
+      return withTip(cell, tip);
+    }
+    const offline = d.last_rx_age_s >= timeout;
+    /* Only reported while connected, an old status on an active device means it has stopped */
+    const stale = !offline && w.age_s >= timeout;
+    const fill = rampColour((w.rssi_dbm - RSSI_MIN_DBM) / (RSSI_MAX_DBM - RSSI_MIN_DBM));
+    cell.dataset.state = offline ? "offline" : "reading";
+    cell.style.background = `rgb(${fill.join(",")})`;
+    cell.style.color = luminance(fill) < 0.185 ? "#e6e9ee" : "#0f1216";
+    cell.appendChild(el("div", "reading", `${w.rssi_dbm} dBm`));
+    cell.appendChild(el("div", "note", `ch ${w.channel} · ${bandName(w.band)}`));
+    if (offline) {
+      cell.appendChild(el("div", "note", `offline ${duration(d.last_rx_age_s)}`));
+    } else if (stale) {
+      cell.appendChild(el("div", "note", `status ${duration(w.age_s)} old`));
+    } else {
+      cell.appendChild(el("div", "bssid", w.bssid));
+    }
+    tip.push(
+      `BSSID ${w.bssid}`,
+      `Channel ${w.channel} (${bandName(w.band)})`,
+      `RSSI ${w.rssi_dbm} dBm`,
+      `Status ${duration(w.age_s)} ago`,
+      `Last packet ${duration(d.last_rx_age_s)} ago`,
+    );
+    return withTip(cell, tip);
+  }
+
+  function renderWifi(layout) {
+    const timeout = layout.active_timeout_s;
+    renderGrid("wifi", layout, (d) => wifiCell(d, timeout));
+
+    const reporting = [...layout.devices, ...layout.unknown_devices].filter(
+      (d) => d.wifi && d.last_rx_age_s < timeout && d.wifi.age_s < timeout,
+    );
+    const summary = document.getElementById("wifi-summary");
+    const scale = document.getElementById("wifi-scale");
+    const legend = document.getElementById("wifi-legend");
+    if (reporting.length === 0) {
+      summary.textContent = "No active devices reporting WiFi status";
+      scale.replaceChildren();
+      legend.replaceChildren();
+      return;
+    }
+    const rssi = reporting.map((d) => d.wifi.rssi_dbm).sort((a, b) => a - b);
+    const median = rssi.length % 2 ? rssi[(rssi.length - 1) / 2] : (rssi[rssi.length / 2 - 1] + rssi[rssi.length / 2]) / 2;
+    const aps = new Map();
+    for (const d of reporting) {
+      const ap = aps.get(d.wifi.bssid) || { channel: d.wifi.channel, band: d.wifi.band, count: 0 };
+      ap.count += 1;
+      aps.set(d.wifi.bssid, ap);
+    }
+    summary.textContent =
+      `${reporting.length} active device${reporting.length === 1 ? "" : "s"} connected · ` +
+      `${aps.size} access point${aps.size === 1 ? "" : "s"} · ` +
+      `RSSI min ${rssi[0]} · median ${median} · max ${rssi[rssi.length - 1]} dBm`;
+    const bar = el("span", "scale-bar");
+    bar.style.background = `linear-gradient(to right, ${RAMP.join(", ")})`;
+    scale.replaceChildren(`${RSSI_MIN_DBM} dBm`, bar, `${RSSI_MAX_DBM} dBm`);
+    legend.replaceChildren(
+      ...[...aps.entries()]
+        .sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]))
+        .map(([bssid, ap]) => el("span", "chip", `${bssid} ch ${ap.channel} ${bandName(ap.band)} (${ap.count})`)),
+    );
+  }
+
+  /* Services */
+  const cards = new Map();
+  function serviceCard(name) {
+    if (!cards.has(name)) {
+      const card = el("div", "service");
+      const head = el("div", "head");
+      head.append(el("span", "name", name), el("span", "state"));
+      card.append(head, el("div", "detail"), el("div", "output"));
+      document.getElementById("services").appendChild(card);
+      cards.set(name, card);
+    }
+    return cards.get(name);
+  }
+
+  function describe(s) {
+    const d = s.details || {};
+    if (d.ssh !== undefined) {
+      /* External device, probed over SSH rather than run by the controller */
+      const age = s.last_ok_age_s === null ? "never" : duration(s.last_ok_age_s) + " ago";
+      return `${d.ssh} · last response ${age}`;
+    }
+    const parts = [];
+    if (s.state === "restarting") {
+      parts.push(`exit code ${s.exit_code}, retry in ${duration(s.restart_in_s)}`);
+    } else if (s.state === "exited") {
+      parts.push(`exit code ${s.exit_code}`);
+    } else {
+      parts.push(`up ${duration(s.uptime_s)}`);
+    }
+    if (s.restarts) parts.push(`${s.restarts} restart${s.restarts === 1 ? "" : "s"}`);
+    if (s.state === "unresponsive") {
+      parts.push(`last response ${s.last_ok_age_s === null ? "never" : duration(s.last_ok_age_s) + " ago"}`);
+    }
+    if (d.devices_total !== undefined) {
+      parts.push(`${d.devices_active}/${d.devices_total} devices active`);
+      if (d.unknown_devices) parts.push(`${d.unknown_devices} not in layout`);
+      parts.push(`last rx ${d.last_rx_age_s === null ? "never" : duration(d.last_rx_age_s) + " ago"}`);
+    }
+    return parts.join(" · ");
+  }
+
+  function renderServices(status) {
+    let worst = "ok";
+    for (const s of status.services) {
+      const level = LEVELS[s.state] || "idle";
+      if ((SEVERITY[level] ?? 0) > SEVERITY[worst]) worst = level;
+      const card = serviceCard(s.name);
+      card.dataset.level = level;
+      card.title = s.command;
+      card.querySelector(".state").textContent = s.state;
+      card.querySelector(".detail").textContent = describe(s);
+      const output = card.querySelector(".output");
+      output.textContent = s.last_output || " ";
+      output.title = s.last_output;
+    }
+    document.getElementById("services-dot").dataset.level = worst;
+  }
+
+  /* LED mode selection */
+  let ledRequest = null;
+  function renderLeds(leds) {
+    const row = document.getElementById("led-modes");
+    row.hidden = !leds;
+    /* Games are only offered when the layout has room for them */
+    for (const game of ["paddle", "snake"]) {
+      const tab = document.querySelector(`nav button[data-tab="${game}"]`);
+      tab.hidden = !(leds && game in leds.modes);
+      if (tab.hidden && !document.getElementById(`tab-${game}`).hidden) selectTab("devices");
+    }
+    if (!leds) return;
+    const buttons = document.getElementById("led-mode-buttons");
+    if (buttons.children.length === 0) {
+      for (const [mode, label] of Object.entries(leds.modes)) {
+        const b = el("button", null, label);
+        b.type = "button";
+        b.dataset.mode = mode;
+        b.addEventListener("click", () => selectLedMode(mode));
+        buttons.appendChild(b);
+      }
+    }
+    /* While a change is in flight, show the requested mode */
+    const mode = ledRequest || leds.mode;
+    for (const b of buttons.children) {
+      b.setAttribute("aria-pressed", b.dataset.mode === mode);
+      b.disabled = ledRequest !== null;
+    }
+    document.getElementById("led-detail").textContent = leds.detail;
+  }
+
+  async function selectLedMode(mode) {
+    ledRequest = mode;
+    for (const b of document.getElementById("led-mode-buttons").children) {
+      b.setAttribute("aria-pressed", b.dataset.mode === mode);
+      b.disabled = true;
+    }
+    try {
+      const rsp = await fetch("/api/leds", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode }),
+      });
+      if (!rsp.ok) throw new Error(await rsp.text());
+      const leds = await rsp.json();
+      ledRequest = null;
+      renderLeds(leds);
+    } catch (e) {
+      document.getElementById("led-detail").textContent = `Failed to change mode: ${e.message}`;
+    } finally {
+      ledRequest = null;
+    }
+  }
+
+  /* TDF acknowledgment requests */
+  let ackRequest = null;
+  function renderAckRequest(acks) {
+    const row = document.getElementById("ack-request");
+    row.hidden = !acks;
+    if (!acks) return;
+    /* While a change is in flight, show the requested state */
+    const enabled = ackRequest === null ? acks.enabled : ackRequest;
+    for (const b of document.getElementById("ack-buttons").children) {
+      b.setAttribute("aria-pressed", b.dataset.enabled === String(enabled));
+      b.disabled = ackRequest !== null;
+    }
+    document.getElementById("ack-detail").textContent = acks.detail;
+  }
+
+  async function selectAckRequest(enabled) {
+    ackRequest = enabled;
+    for (const b of document.getElementById("ack-buttons").children) {
+      b.setAttribute("aria-pressed", b.dataset.enabled === String(enabled));
+      b.disabled = true;
+    }
+    try {
+      const rsp = await fetch("/api/ack_request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+      if (!rsp.ok) throw new Error(await rsp.text());
+      const acks = await rsp.json();
+      ackRequest = null;
+      renderAckRequest(acks);
+    } catch (e) {
+      document.getElementById("ack-detail").textContent = `Failed to change: ${e.message}`;
+    } finally {
+      ackRequest = null;
+    }
+  }
+  for (const b of document.getElementById("ack-buttons").children) {
+    b.addEventListener("click", () => selectAckRequest(b.dataset.enabled === "true"));
+  }
+
+  /* Firmware release selection, "Any" leaves devices on their current build */
+  let firmwareRequest;
+  let firmwareButtonsKey = null;
+  function renderFirmware(fw) {
+    const row = document.getElementById("firmware");
+    row.hidden = !fw;
+    if (!fw) return;
+    const buttons = document.getElementById("firmware-buttons");
+    /* Rebuilt when the releases change, as demo_build.py can be run at any time */
+    const options = [{ git_hash: null, version: "Any", description: "Leave devices on their current build" }, ...fw.releases];
+    const key = JSON.stringify(options);
+    if (key !== firmwareButtonsKey) {
+      firmwareButtonsKey = key;
+      /* Versions are shown alone unless two releases share a version */
+      const versions = options.map((r) => r.version);
+      buttons.replaceChildren(
+        ...options.map((r) => {
+          const unique = versions.indexOf(r.version) === versions.lastIndexOf(r.version);
+          const b = el("button", null, unique || !r.git_hash ? r.version : `${r.version}+${r.git_hash}`);
+          b.type = "button";
+          b.dataset.target = r.git_hash ?? "";
+          b.title = r.git_hash ? `${r.version}+${r.git_hash}${r.description ? `\n${r.description}` : ""}` : r.description;
+          b.addEventListener("click", () => selectFirmware(r.git_hash));
+          return b;
+        }),
+      );
+    }
+    /* While a change is in flight, show the requested release */
+    const pending = firmwareRequest !== undefined;
+    const target = pending ? firmwareRequest : fw.target;
+    for (const b of buttons.children) {
+      b.setAttribute("aria-pressed", b.dataset.target === (target ?? ""));
+      /* Releases can't be selected while updates are unavailable, "Any" always can */
+      b.disabled = pending || (fw.error !== null && b.dataset.target !== "");
+    }
+    const detail = document.getElementById("firmware-detail");
+    detail.textContent = fw.error || fw.detail;
+    detail.classList.toggle("error", fw.error !== null);
+  }
+
+  async function selectFirmware(target) {
+    firmwareRequest = target;
+    for (const b of document.getElementById("firmware-buttons").children) {
+      b.setAttribute("aria-pressed", b.dataset.target === (target ?? ""));
+      b.disabled = true;
+    }
+    try {
+      const rsp = await fetch("/api/firmware", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ target }),
+      });
+      if (!rsp.ok) throw new Error(await rsp.text());
+      const fw = await rsp.json();
+      firmwareRequest = undefined;
+      renderFirmware(fw);
+    } catch (e) {
+      const detail = document.getElementById("firmware-detail");
+      detail.textContent = `Failed to select firmware: ${e.message}`;
+      detail.classList.add("error");
+    } finally {
+      firmwareRequest = undefined;
+    }
+  }
+
+  /* Event logo is optional, only shown once it has loaded */
+  const eventLogo = document.getElementById("event-logo");
+  if (eventLogo.complete && eventLogo.naturalWidth) eventLogo.hidden = false;
+  eventLogo.addEventListener("load", () => { eventLogo.hidden = false; });
+
+  /* Alert: every device holds its LED red, triggered through the router beacons */
+  let alertClear = null;
+  function showAlertDetail(text, error) {
+    const detail = document.getElementById("alert-detail");
+    detail.textContent = text;
+    detail.style.color = error ? "var(--bad)" : "";
+    clearTimeout(alertClear);
+    alertClear = setTimeout(() => { detail.textContent = ""; }, error ? 10000 : 3000);
+  }
+
+  async function sendAlert() {
+    const button = document.getElementById("alert-button");
+    button.disabled = true;
+    showAlertDetail("Sending...", false);
+    try {
+      const rsp = await fetch("/api/alert", { method: "POST" });
+      if (!rsp.ok) throw new Error(await rsp.text());
+      showAlertDetail("Alert sent", false);
+    } catch (e) {
+      showAlertDetail(`Alert failed: ${e.message}`, true);
+    } finally {
+      button.disabled = false;
+    }
+  }
+  document.getElementById("alert-button").addEventListener("click", sendAlert);
+
+  /* Throughput: upload tests from a single device to the iperf server */
+  const ZPERF_FIELDS = ["duration_s", "rate_kbps", "payload_size"];
+  const ZPERF_STORAGE = "zperf-options";
+  let zperfOptions = null;
+  let zperfError = "";
+
+  function formatRate(kbps) {
+    return kbps >= 1000 ? `${(kbps / 1000).toFixed(2)} Mbps` : `${kbps.toFixed(0)} kbps`;
+  }
+
+  /* Options start from the controller defaults, and are remembered by the browser */
+  function initZperfOptions(defaults) {
+    let saved = {};
+    try {
+      saved = JSON.parse(localStorage.getItem(ZPERF_STORAGE)) || {};
+    } catch (e) {
+      /* Corrupt or unavailable storage */
+    }
+    zperfOptions = { ...defaults };
+    /* Only the test options, the server is fixed by the configuration */
+    for (const key of [...ZPERF_FIELDS, "protocol"]) if (key in saved) zperfOptions[key] = saved[key];
+    for (const key of ZPERF_FIELDS) {
+      const input = document.getElementById(`zperf-${key}`);
+      input.value = zperfOptions[key];
+      input.addEventListener("change", () => {
+        zperfOptions[key] = input.type === "number" ? Number(input.value) : input.value.trim();
+        saveZperfOptions();
+      });
+    }
+    for (const b of document.querySelectorAll("#zperf-protocol button")) {
+      b.addEventListener("click", () => {
+        zperfOptions.protocol = b.dataset.value;
+        saveZperfOptions();
+      });
+    }
+    saveZperfOptions();
+  }
+
+  function saveZperfOptions() {
+    try {
+      localStorage.setItem(ZPERF_STORAGE, JSON.stringify(zperfOptions));
+    } catch (e) {
+      /* Not persisted */
+    }
+    for (const b of document.querySelectorAll("#zperf-protocol button")) {
+      b.setAttribute("aria-pressed", b.dataset.value === zperfOptions.protocol);
+    }
+    /* TCP is sent as fast as the link allows */
+    document.getElementById("zperf-rate_kbps").disabled = zperfOptions.protocol === "tcp";
+  }
+
+  async function resetZperf() {
+    zperfError = "";
+    try {
+      const rsp = await fetch("/api/zperf/reset", { method: "POST" });
+      if (!rsp.ok) throw new Error(await rsp.text());
+    } catch (e) {
+      zperfError = `Failed to reset results: ${e.message}`;
+    }
+    refresh();
+  }
+  document.getElementById("zperf-reset").addEventListener("click", resetZperf);
+
+  async function startZperf(id) {
+    zperfError = "";
+    try {
+      const rsp = await fetch("/api/zperf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, options: zperfOptions }),
+      });
+      if (!rsp.ok) throw new Error(await rsp.text());
+    } catch (e) {
+      zperfError = `Failed to start test: ${e.message}`;
+    }
+    refresh();
+  }
+
+  function zperfCell(d, timeout, zperf, scaleMax) {
+    const available = zperf.server !== null;
+    const tip = [];
+    const cell = baseCell(d, tip);
+    const running = zperf.running[d.id];
+    const result = zperf.results[d.id];
+    const active = d.last_rx_age_s !== undefined && d.last_rx_age_s < timeout;
+    if (running) {
+      cell.dataset.state = "testing";
+      cell.appendChild(el("div", "note", "testing"));
+      cell.appendChild(el("div", "reading", `${Math.ceil(running.remaining_s)}s`));
+      tip.push(`Test running for ${duration(running.elapsed_s)}`);
+      if (running.parallel > 1) tip.push(`Up to ${running.parallel} tests running at once`);
+    } else if (result && result.error) {
+      cell.dataset.state = "failed";
+      cell.appendChild(el("div", "note", "failed"));
+      tip.push(result.error, `${duration(result.age_s)} ago`);
+    } else if (result) {
+      const fill = rampColour(result.throughput_kbps / scaleMax);
+      cell.dataset.state = active ? "reading" : "offline";
+      cell.style.background = `rgb(${fill.join(",")})`;
+      cell.style.color = luminance(fill) < 0.185 ? "#e6e9ee" : "#0f1216";
+      cell.appendChild(el("div", "reading", formatRate(result.throughput_kbps)));
+      const loss = result.loss_pct === undefined || result.loss_pct === null ? "" : ` · ${result.loss_pct}% loss`;
+      cell.appendChild(el("div", "note", `${result.protocol.toUpperCase()}${loss}`));
+      tip.push(
+        `${result.protocol.toUpperCase()} upload, ${result.duration_s}s` +
+          (result.protocol === "udp" ? ` at ${formatRate(result.rate_kbps)}` : ""),
+        `Throughput ${formatRate(result.throughput_kbps)} (${result.bytes} bytes in ${result.client_time_s}s)`,
+      );
+      if (result.protocol === "udp") {
+        tip.push(
+          `Packets: ${result.packets_sent} sent, ${result.packets_received} received, ${result.packets_lost} lost`,
+          `Jitter ${result.jitter_ms} ms`,
+        );
+      }
+      if (result.packet_errors) tip.push(`${result.packet_errors} send errors`);
+      /* Parallel tests share the channel, so their throughput isn't comparable to a test alone */
+      if (result.parallel > 1) {
+        cell.appendChild(el("div", "note", `${result.parallel} in parallel`));
+        tip.push(`Up to ${result.parallel} tests running at once`);
+      }
+      tip.push(`${duration(result.age_s)} ago`);
+    } else if (d.last_rx_age_s !== undefined) {
+      cell.dataset.state = active ? "waiting" : "offline";
+      cell.appendChild(el("div", "note", active ? "not tested" : `offline ${duration(d.last_rx_age_s)}`));
+    }
+    if (available && active && !running) {
+      cell.classList.add("clickable");
+      cell.addEventListener("click", () => startZperf(d.id));
+      tip.push("Click to run a test");
+    }
+    return withTip(cell, tip);
+  }
+
+  function renderZperf(layout, zperf) {
+    document.querySelector('nav button[data-tab="zperf"]').hidden = !zperf;
+    if (!zperf) {
+      if (!document.getElementById("tab-zperf").hidden) selectTab("devices");
+      return;
+    }
+    if (!zperfOptions) initZperfOptions(zperf.defaults);
+    const timeout = layout.active_timeout_s;
+    const rates = Object.values(zperf.results)
+      .filter((r) => !r.error)
+      .map((r) => r.throughput_kbps);
+    /* Sequential scale from zero to the fastest result, so cells compare against each other */
+    const scaleMax = Math.max(100, ...rates);
+    renderGrid("zperf", layout, (d) => zperfCell(d, timeout, zperf, scaleMax));
+
+    const summary = document.getElementById("zperf-summary");
+    const o = zperfOptions;
+    const running = Object.entries(zperf.running);
+    summary.textContent = zperf.server
+      ? `Click devices to run a ${o.duration_s}s ${o.protocol.toUpperCase()} upload` +
+        (o.protocol === "udp" ? ` at ${formatRate(o.rate_kbps)}` : "") +
+        ` to ${zperf.server.address}:${zperf.server.port}`
+      : "No iperf server address for the devices, set zperf.server in the configuration";
+    if (running.length) {
+      const remaining = Math.ceil(Math.max(...running.map(([, r]) => r.remaining_s)));
+      summary.textContent += ` · ${running.length} test${running.length === 1 ? "" : "s"} running, ${remaining}s remaining`;
+    }
+    document.getElementById("zperf-error").textContent = zperfError;
+    document.getElementById("zperf-reset").disabled = Object.keys(zperf.results).length === 0;
+    const scale = document.getElementById("zperf-scale");
+    if (rates.length) {
+      const bar = el("span", "scale-bar");
+      bar.style.background = `linear-gradient(to right, ${RAMP.join(", ")})`;
+      scale.replaceChildren("0", bar, formatRate(scaleMax));
+    } else {
+      scale.replaceChildren();
+    }
+  }
+
+  /* Paddle Ball: the court is polled faster than the other data while the tab is open */
+  function renderPaddle(state) {
+    const running = state.running;
+    document.getElementById("paddle-summary").textContent = running
+      ? "Left player: W / S or the left arrows · Right player: ↑ / ↓ or the right arrows"
+      : "Paddle Ball is not running";
+    document.getElementById("paddle-start").hidden = running;
+    for (const b of document.querySelectorAll(".paddle-controls button")) b.disabled = !running;
+    renderCourt("paddle-grid", state);
+  }
+
+  /* Court of a game, with each lit cell in its colour */
+  function renderCourt(id, state) {
+    const grid = document.getElementById(id);
+    grid.style.gridTemplateColumns = `repeat(${state.cols}, minmax(0, 1fr))`;
+    grid.style.maxWidth = `${state.cols * 90}px`;
+    const devices = new Set(state.devices.map(([x, y]) => `${x},${y}`));
+    /* Colour of each lit cell */
+    const lit = new Map(state.lit.map(([x, y, colour]) => [`${x},${y}`, colour]));
+    const cells = [];
+    for (let y = 0; y < state.rows; y++) {
+      for (let x = 0; x < state.cols; x++) {
+        const key = `${x},${y}`;
+        const cell = el("div", devices.has(key) ? "pcell" : "pcell empty");
+        if (lit.has(key)) {
+          cell.style.background = `#${lit.get(key)}`;
+          cell.style.borderColor = "transparent";
+        }
+        cells.push(cell);
+      }
+    }
+    grid.replaceChildren(...cells);
+  }
+
+  async function paddleRequest(options) {
+    try {
+      const rsp = await fetch("/api/paddle", { cache: "no-store", ...options });
+      if (rsp.ok) renderPaddle(await rsp.json());
+    } catch (e) {
+      /* The banner reports an unreachable controller */
+    }
+  }
+
+  function paddleMove(player, move) {
+    paddleRequest({
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ player, move }),
+    });
+  }
+
+  /* Buttons move the paddle once when pressed, then repeatedly while held */
+  const PADDLE_REPEAT_MS = 150;
+  for (const controls of document.querySelectorAll(".paddle-controls")) {
+    for (const b of controls.querySelectorAll("button")) {
+      let timer = null;
+      const release = () => {
+        clearInterval(timer);
+        timer = null;
+        b.classList.remove("pressed");
+      };
+      b.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        if (b.disabled || timer !== null) return;
+        const move = () => paddleMove(controls.dataset.player, Number(b.dataset.move));
+        move();
+        timer = setInterval(move, PADDLE_REPEAT_MS);
+        b.classList.add("pressed");
+      });
+      for (const ev of ["pointerup", "pointerleave", "pointercancel"]) b.addEventListener(ev, release);
+    }
+  }
+
+  const PADDLE_KEYS = { w: ["left", -1], s: ["left", 1], ArrowUp: ["right", -1], ArrowDown: ["right", 1] };
+  document.addEventListener("keydown", (e) => {
+    const key = PADDLE_KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+    if (!key || document.getElementById("tab-paddle").hidden) return;
+    e.preventDefault();
+    paddleMove(...key);
+  });
+
+  document.getElementById("paddle-start").addEventListener("click", () => selectLedMode("paddle"));
+
+  setInterval(() => {
+    if (!document.getElementById("tab-paddle").hidden) paddleRequest({});
+  }, 200);
+
+  /* Snake: polled like Paddle Ball while the tab is open */
+  function renderSnake(state) {
+    const running = state.running;
+    let summary = "Snake is not running";
+    if (running) {
+      const status = { playing: "Length", crashed: "Crashed at length", won: "Won at length" };
+      summary = `${status[state.state]} ${state.length} · best ${state.best}`;
+    }
+    document.getElementById("snake-summary").textContent = summary;
+    document.getElementById("snake-start").hidden = running;
+    for (const b of document.querySelectorAll(".snake-pad button")) b.disabled = !running;
+    renderCourt("snake-grid", state);
+  }
+
+  async function snakeRequest(options) {
+    try {
+      const rsp = await fetch("/api/snake", { cache: "no-store", ...options });
+      if (rsp.ok) renderSnake(await rsp.json());
+    } catch (e) {
+      /* The banner reports an unreachable controller */
+    }
+  }
+
+  function snakeTurn(direction) {
+    snakeRequest({
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ direction }),
+    });
+  }
+
+  /* Each press is one turn, turns are queued by the controller */
+  for (const b of document.querySelectorAll(".snake-pad button")) {
+    b.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      if (!b.disabled) snakeTurn(b.dataset.direction);
+    });
+  }
+
+  const SNAKE_KEYS = {
+    ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
+    w: "up", s: "down", a: "left", d: "right",
+  };
+  document.addEventListener("keydown", (e) => {
+    const direction = SNAKE_KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+    if (!direction || e.repeat || document.getElementById("tab-snake").hidden) return;
+    e.preventDefault();
+    snakeTurn(direction);
+  });
+
+  document.getElementById("snake-start").addEventListener("click", () => selectLedMode("snake"));
+
+  setInterval(() => {
+    if (!document.getElementById("tab-snake").hidden) snakeRequest({});
+  }, 200);
+
+  async function fetchJson(url) {
+    const rsp = await fetch(url, { cache: "no-store" });
+    if (!rsp.ok) throw new Error(rsp.statusText);
+    return rsp.json();
+  }
+
+  async function refresh() {
+    try {
+      const [status, layout, zperf] = await Promise.all([
+        fetchJson("/api/status"),
+        fetchJson("/api/layout"),
+        /* Unavailable without the gateway */
+        fetchJson("/api/zperf").catch(() => null),
+      ]);
+      renderServices(status);
+      document.getElementById("alert-control").hidden = !status.alert;
+      renderLeds(status.leds);
+      renderAckRequest(status.ack_request);
+      renderFirmware(status.firmware);
+      renderDevices(layout);
+      renderTemperature(layout);
+      renderWifi(layout);
+      renderZperf(layout, zperf);
+      document.getElementById("banner").classList.remove("visible");
+    } catch (e) {
+      document.getElementById("banner").classList.add("visible");
+      document.getElementById("services-dot").dataset.level = "idle";
+    }
+  }
+
+  /* Skip a refresh while the previous one is still waiting on a slow controller */
+  let refreshing = false;
+  async function refreshOnce() {
+    if (refreshing) return;
+    refreshing = true;
+    try {
+      await refresh();
+    } finally {
+      refreshing = false;
+    }
+  }
+
+  refreshOnce();
+  setInterval(refreshOnce, 1000);
+</script>
+</body>
+</html>

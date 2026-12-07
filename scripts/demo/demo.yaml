@@ -1,0 +1,79 @@
+# Demo controller configuration (infuse demo_controller scripts/demo/demo.yaml)
+#
+# Paths are relative to this file. Every service listens on all interfaces, and supports:
+#   enabled: false    # Don't start the service
+#   restart: false    # Don't restart the service when it exits
+#   host, port        # Address the service listens on (default 0.0.0.0)
+#   args: [...]       # Additional arguments for the tool
+
+# Address of this machine on the device network, that devices use to reach the services.
+# Required for throughput tests from the webpage, e.g. 192.168.1.10
+address:
+
+# HaLow router (access point), monitored over SSH from the Service Status tab when an address
+# is set. SSH must work without a password prompt (key authentication, known host key).
+router:
+  address:           # e.g. 192.168.20.1
+  # user: root
+  # port: 22
+  # alert_oui: 0x4D4D42   # Beacon IE OUI for the Alert button, CONFIG_MONITOR_PIXEL_BEACON_VENDOR_OUI
+
+# Status webpage
+web:
+  # host: 0.0.0.0
+  # port: 8080
+  # title: WiFi HaLow   # Title of the webpage, in the top bar and the browser tab
+  # Event logo shown on the right of the top bar (light logo for the dark background)
+  # event_logo: /path/to/event_logo.png
+  # Required to use the webpage, when both are set (HTTP Basic authentication)
+  # username: demo
+  # password: change-me
+
+# Device layout, as used by led_grid.py: either a layout file (see
+# scripts/tools/led_layout.py), or a sequential grid with IDs
+# incrementing row by row (defaults 4x4 from 0x01000000)
+layout:
+  # file: grid.json
+  rows: 4
+  cols: 4
+  base_id: 0x01000000
+
+# LED mode of the devices in the layout, selectable from the status webpage
+leds:
+  mode: ack           # Initial mode: ack (blink on TDF acknowledgments), off, life, paddle, snake or wave
+  # period: 2.0       # Seconds per frame (Game of Life generation)
+  # lead: 1.0         # Seconds ahead of each frame that commands are sent
+  # density: 0.35     # Fraction of cells initially alive in the Game of Life
+  # wrap: true        # Game of Life board edges wrap around
+  # colour: 00ff00    # Colour of lit cells (RRGGBB)
+  # frame_period: 0.5  # Seconds per Paddle Ball, Snake and Wave frame
+  # frame_lead: 0.35   # Must be less than frame_period
+  # ack_request: true  # Devices request an acknowledgment for each TDF packet (TDF ACKs)
+
+# Firmware release configuration, used when building releases for the demo devices
+release:
+  # MCUboot development key (default for sysbuild RSA signatures), not secure
+  signing_key: ../../../bootloader/mcuboot/root-rsa-2048.pem
+  region: AU          # WiFi HaLow regulatory domain (CONFIG_WIFI_MORSEMICRO_REGION)
+  wifi:
+    ssid: ""          # CONFIG_MONITOR_PIXEL_WIFI_SSID, empty uses the network in the KV store
+    psk: ""           # CONFIG_MONITOR_PIXEL_WIFI_PSK, empty for an open network
+
+services:
+  gateway_udp:
+    key: ../../apps/monitor_pixel/cloud_private_key.pem
+    # port: 3001
+    # network_id: 0x000000
+    # server_port: 8751   # Local client port, must be odd
+
+  sntp_server:
+    port: 123
+
+  coap_server:
+    directory: files      # Created if it doesn't exist
+    dtls: true            # Required by the coap_download RPC, uses the gateway_udp key
+    port: 5684            # 5683 without DTLS
+    # max_parallel_downloads: 16  # Devices that download a firmware update at once
+
+  iperf_server:
+    port: 5001            # UDP and TCP
